@@ -7,8 +7,8 @@
 <link rel="icon" href="data:,">
 <title>be</title>
 <style>
-:root{--bg:#fff;--fg:#1a1a1a;--sub:#777;--line:#ddd;--hover:#f0f0f0;--err:#c00;--warn:#fff3c4}
-@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#e4e4e4;--sub:#888;--line:#333;--hover:#262626;--err:#f66;--warn:#4a3d00}}
+:root{--bg:#fff;--fg:#1a1a1a;--sub:#777;--line:#ddd;--hover:#f0f0f0;--err:#c00;--warn:#fff3c4;--link:#06c}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#e4e4e4;--sub:#888;--line:#333;--hover:#262626;--err:#f66;--warn:#4a3d00;--link:#6af}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:13px system-ui,sans-serif}
@@ -23,8 +23,24 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:4px 8px;bo
 #status.err{color:var(--err)}
 button{padding:4px 8px;border:1px solid var(--line);border-radius:4px;background:none;color:inherit;font:inherit;cursor:pointer;white-space:nowrap}
 button:hover{background:var(--hover)}
-#t{flex:1;width:100%;padding:12px;border:0;outline:0;resize:none;background:none;color:inherit;font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4}
+button[aria-pressed=true]{background:var(--hover)}
+main{flex:1;display:flex;min-height:0}
+#t{flex:1 1 0;min-width:0;width:100%;padding:12px;border:0;outline:0;resize:none;background:none;color:inherit;font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4}
 body.drag #t{outline:2px dashed var(--sub);outline-offset:-6px}
+#pv{flex:1 1 0;min-width:0;overflow:auto;padding:4px 16px 24px;border-left:1px solid var(--line);font-size:14px;line-height:1.7;overflow-wrap:break-word}
+@media(max-width:700px){main{flex-direction:column}#pv{border-left:0;border-top:1px solid var(--line)}}
+#pv h1,#pv h2{padding-bottom:.2em;border-bottom:1px solid var(--line)}
+#pv a{color:var(--link)}
+#pv img,#pv svg{max-width:100%;height:auto}
+#pv code{padding:.1em .3em;border-radius:3px;background:var(--hover);font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#pv pre{padding:10px;border-radius:4px;background:var(--hover);overflow:auto}
+#pv pre code{padding:0;background:none}
+#pv blockquote{margin-inline:0;padding-left:12px;border-left:3px solid var(--line);color:var(--sub)}
+#pv table{border-collapse:collapse}
+#pv th,#pv td{padding:4px 10px;border:1px solid var(--line)}
+#pv hr{border:0;border-top:1px solid var(--line)}
+#pv .mermaid{margin:1em 0;text-align:center}
+#pv .err{color:var(--err);white-space:pre-wrap;text-align:left;font-size:12px}
 #recent{inset:auto;top:40px;right:8px;width:min(420px,calc(100vw - 16px));max-height:70vh;overflow:auto;margin:0;padding:4px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);box-shadow:0 4px 16px #0003}
 #recent .row{display:flex;align-items:center;gap:8px;border-radius:4px}
 #recent .row:hover{background:var(--hover)}
@@ -33,12 +49,15 @@ body.drag #t{outline:2px dashed var(--sub);outline-offset:-6px}
 #recent time{color:var(--sub);font-size:12px;white-space:nowrap}
 #recent .row button{border:0;color:var(--sub)}
 #recent .empty{padding:8px;color:var(--sub)}
+/* 狭い画面では、1 行目をファイル名と状態表示だけにして、ボタンは 2 行目に送る */
+@media(max-width:700px){#name{flex-basis:calc(100% - 4em)}#recent{top:72px}}
 </style>
 </head>
 <body>
 <header>
 <input id="name" placeholder="untitled.txt" spellcheck="false" autocomplete="off" aria-label="ファイル名">
 <span id="status"></span>
+<button id="pvbtn" title="Markdown のプレビューを表示/非表示" hidden>Preview</button>
 <button id="new" title="新規">New</button>
 <button id="dup" title="新しい UUID に内容をコピーする">複製</button>
 <button popovertarget="recent" title="最近ひらいたもの">Recent</button>
@@ -50,7 +69,10 @@ body.drag #t{outline:2px dashed var(--sub);outline-offset:-6px}
 <button id="usecloud">クラウド版を読みこむ</button>
 <button id="overwrite">この内容で上書き</button>
 </div>
+<main>
 <textarea id="t" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="本文"></textarea>
+<div id="pv" aria-label="プレビュー" hidden></div>
+</main>
 <div id="recent" popover></div>
 <script>
 const DOC = 'be:doc:', IDX = 'be:index'
@@ -58,14 +80,15 @@ const CLOUD_MAX = 256 * 1024 // クラウドに保存できる上限(バイト)�
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const $ = id => document.getElementById(id)
 const ta = $('t'), nameEl = $('name'), statusEl = $('status'), recentEl = $('recent')
-const cloudEl = $('cloud'), warnEl = $('warn')
+const cloudEl = $('cloud'), warnEl = $('warn'), pvEl = $('pv'), pvBtn = $('pvbtn')
 let id, timer = 0, dirty = false
 // クラウド同期の状態。conflict はクラウド側の {version, name, updated}
 let syncing = false, cloudErr = '', conflict = null
 
 const loadIndex = () => { try { return JSON.parse(localStorage.getItem(IDX)) || {} } catch { return {} } }
 const status = (s, err) => { statusEl.textContent = s; statusEl.className = err ? 'err' : '' }
-const setTitle = () => { document.title = nameEl.value || 'untitled.txt' }
+// ファイル名か本文をまるごと入れかえたときに呼ぶ。タイトルと Markdown モードを合わせる
+const setTitle = () => { document.title = nameEl.value || 'untitled.txt'; updateMode() }
 // 新規ドキュメントの初期ファイル名。作成日時(ローカル時刻)を入れる
 const defaultName = () => {
   const d = new Date(), p = n => String(n).padStart(2, '0')
@@ -176,11 +199,108 @@ async function pull(force) {
   }
 }
 
+// ---- Markdown モード ----
+// ファイル名が .md / .markdown のとき、本文の横にプレビューを出す。
+// ライブラリは必要になったときだけ CDN から読みこむ(版を固定し、integrity で改ざんを検知する)
+
+const PV_OFF = 'be:preview-off' // プレビューを隠しているなら 1
+const MD_LIB = ['https://cdnjs.cloudflare.com/ajax/libs/markdown-it/15.0.3/markdown-it.umd.min.js',
+  'sha384-ARStLecQmtLYjBgfD3+w+irhiSoLTnFk/ne6c0gRWQKQtC9791ZLMQ9D3OaBISt3']
+const MERMAID_LIB = ['https://cdnjs.cloudflare.com/ajax/libs/mermaid/12.4.1/mermaid.min.js',
+  'sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO']
+const isMd = () => /\.(md|markdown)$/i.test(nameEl.value.trim())
+const darkMq = matchMedia('(prefers-color-scheme:dark)')
+const libs = {}, svgCache = new Map() // svgCache: Mermaid のコード → 描画済み SVG
+let pvTimer = 0, pvSeq = 0, mermaidSeq = 0
+
+// 同じスクリプトは 1 回だけ読みこむ。失敗したら次回やりなおせるようにする
+const loadLib = ([src, integrity]) => libs[src] ??= new Promise((ok, ng) => {
+  const s = document.createElement('script')
+  s.src = src; s.integrity = integrity; s.crossOrigin = 'anonymous'
+  s.onload = ok
+  s.onerror = () => { s.remove(); delete libs[src]; ng(new Error('load failed')) }
+  document.head.append(s)
+})
+
+async function loadMd() {
+  await loadLib(MD_LIB)
+  if (libs.md) return libs.md
+  // html: false なので、本文中の HTML タグはそのまま文字として表示される(スクリプトは実行されない)
+  const md = markdownit({ html: false, linkify: true })
+  const fence = md.renderer.rules.fence
+  md.renderer.rules.fence = (tokens, i, ...rest) => tokens[i].info.trim() === 'mermaid'
+    ? `<div class="mermaid" data-src="${md.utils.escapeHtml(tokens[i].content)}"></div>`
+    : fence(tokens, i, ...rest)
+  const linkOpen = md.renderer.rules.link_open ?? ((tokens, i, opts, env, self) => self.renderToken(tokens, i, opts))
+  md.renderer.rules.link_open = (tokens, i, ...rest) => {
+    tokens[i].attrSet('target', '_blank'); tokens[i].attrSet('rel', 'noopener noreferrer')
+    return linkOpen(tokens, i, ...rest)
+  }
+  return libs.md = md
+}
+
+const initMermaid = () => mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: darkMq.matches ? 'dark' : 'default' })
+
+async function drawMermaid(el) {
+  const code = el.dataset.src
+  let html, err = ''
+  try {
+    if (!globalThis.mermaid) { await loadLib(MERMAID_LIB); initMermaid() }
+    const elId = 'mermaid-' + ++mermaidSeq
+    try {
+      html = (await mermaid.render(elId, code)).svg
+    } finally {
+      // 失敗時に Mermaid が body に残す作業用の要素を消す
+      document.getElementById(elId)?.remove(); document.getElementById('d' + elId)?.remove()
+    }
+    if (svgCache.size > 100) svgCache.clear()
+    svgCache.set(code, html)
+  } catch (e) {
+    err = globalThis.mermaid ? String(e?.message || e) : 'Mermaid を読みこめませんでした'
+  }
+  if (!el.isConnected) return // 描画中に本文が変わった
+  if (err) { el.className = 'mermaid err'; el.textContent = err } else el.innerHTML = html
+}
+
+async function renderPreview() {
+  clearTimeout(pvTimer); pvTimer = 0
+  if (pvEl.hidden) return
+  const seq = ++pvSeq
+  let md
+  try { md = await loadMd() } catch {
+    if (seq === pvSeq) { pvEl.textContent = 'プレビューを読みこめませんでした'; pvEl.className = 'err' }
+    return
+  }
+  if (seq !== pvSeq || pvEl.hidden) return
+  const box = document.createElement('div')
+  box.innerHTML = md.render(ta.value)
+  // 描画済みの図はそのまま使う。まだの図は、描きおわるまで同じ位置の古い図を出しておく(ちらつき防止)
+  const old = [...pvEl.querySelectorAll('.mermaid:not(.err)')], todo = []
+  box.querySelectorAll('.mermaid').forEach((el, i) => {
+    const hit = svgCache.get(el.dataset.src)
+    if (hit) el.innerHTML = hit
+    else { todo.push(el); if (old[i]) el.replaceChildren(...old[i].childNodes) }
+  })
+  pvEl.className = ''
+  pvEl.replaceChildren(...box.childNodes)
+  for (const el of todo) { if (seq !== pvSeq) return; await drawMermaid(el) }
+}
+
+function updateMode() {
+  const md = isMd()
+  pvBtn.hidden = !md
+  const show = md && !localStorage.getItem(PV_OFF)
+  pvBtn.setAttribute('aria-pressed', show)
+  pvEl.hidden = !show
+  if (show) renderPreview(); else { pvSeq++; pvEl.textContent = '' }
+}
+
 function touch() {
   dirty = true
   status('…')
   clearTimeout(timer)
   timer = setTimeout(save, 300)
+  if (!pvEl.hidden) { clearTimeout(pvTimer); pvTimer = setTimeout(renderPreview, 150) }
 }
 
 function open(docId, nav) {
@@ -202,7 +322,7 @@ function route() {
 
 function download() {
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([ta.value], { type: 'text/plain' }))
+  a.href = URL.createObjectURL(new Blob([ta.value], { type: isMd() ? 'text/markdown' : 'text/plain' }))
   a.download = nameEl.value || 'untitled.txt'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
@@ -241,6 +361,17 @@ ta.addEventListener('input', touch)
 nameEl.addEventListener('input', () => { setTitle(); touch() })
 nameEl.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) ta.focus() })
 $('new').addEventListener('click', () => open(crypto.randomUUID(), 'push'))
+pvBtn.addEventListener('click', () => {
+  try {
+    if (pvEl.hidden) localStorage.removeItem(PV_OFF); else localStorage.setItem(PV_OFF, 1)
+  } catch {}
+  updateMode()
+})
+// ライト/ダークが切りかわったら、図を描きなおす
+darkMq.addEventListener('change', () => {
+  if (!globalThis.mermaid) return
+  initMermaid(); svgCache.clear(); renderPreview()
+})
 $('dl').addEventListener('click', download)
 $('dup').addEventListener('click', () => {
   save()
