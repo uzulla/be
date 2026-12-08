@@ -110,6 +110,35 @@ try {
     await ev(`document.getElementById('t').value + '|' + document.getElementById('name').value`) === 'hello\nworld\t|memo.md' &&
     await ev(`localStorage.getItem('be:doc:${p4.slice(1)}')`) === 'hello\nworld\t')
 
+  // ---- Markdown モード (ライブラリを CDN から読みこむので、ネットワークが必要) ----
+  const waitFor = async (expr, ms = 20000) => { for (let t = 0; t < ms; t += 200) { if (await ev(expr)) return true; await sleep(200) } return false }
+  const rename = async n => { await ev(`document.getElementById('name').select()`); await send('Input.insertText', { text: n }); await sleep(300) }
+  const pvShown = () => ev(`!document.getElementById('pv').hidden`)
+  await ev(`document.getElementById('new').click()`)
+  await ev(`document.getElementById('t').focus()`)
+  await send('Input.insertText', { text: '# 見出し\n\n**太字** <img src=x onerror="window.xss=1">\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```mermaid\ngraph TD\n  A-->B\n```\n\n```js\nlet x\n```\n' })
+  await sleep(300)
+  check('Markdown: .txt ではプレビューもボタンも出ない', !(await pvShown()) && await ev(`document.getElementById('pvbtn').hidden`))
+  await rename('note.md')
+  check('Markdown: 拡張子を .md にするとプレビューが出る', await pvShown() && await ev(`!document.getElementById('pvbtn').hidden`))
+  check('Markdown: 見出し・強調・表が描画される', await waitFor(`document.querySelector('#pv h1')?.textContent === '見出し'`) &&
+    await ev(`!!document.querySelector('#pv strong') && !!document.querySelector('#pv table td') && document.querySelector('#pv pre code').textContent === 'let x\\n'`))
+  check('Markdown: 本文中の HTML は実行されず文字として出る', await ev(`!document.querySelector('#pv img') && !window.xss && document.getElementById('pv').textContent.includes('<img src=x')`))
+  check('Mermaid: 図が SVG で描画される', await waitFor(`!!document.querySelector('#pv .mermaid svg')`), await ev(`document.querySelector('#pv .mermaid')?.textContent.slice(0, 200)`))
+  await ev(`document.getElementById('t').select()`)
+  await send('Input.insertText', { text: '```mermaid\ngraph TD\n  A--\n```\n\n## 次\n' })
+  check('Mermaid: 構文エラーはその場に表示し、body に残骸を残さない', await waitFor(`!!document.querySelector('#pv .mermaid.err')`) &&
+    await ev(`document.querySelector('#pv h2').textContent === '次' && [...document.body.children].every(e => ['HEADER', 'DIV', 'MAIN', 'SCRIPT'].includes(e.tagName) && (e.tagName !== 'DIV' || ['warn', 'recent'].includes(e.id)))`),
+    await ev(`[...document.body.children].map(e => e.tagName + '#' + e.id).join(',')`))
+  await ev(`document.getElementById('pvbtn').click()`)
+  check('Markdown: Preview ボタンで隠せる', !(await pvShown()) && await ev(`document.getElementById('pvbtn').getAttribute('aria-pressed')`) === 'false')
+  await ev(`document.getElementById('pvbtn').click()`)
+  check('Markdown: もう一度押すと戻る', await pvShown() && await waitFor(`!!document.querySelector('#pv h2')`))
+  await rename('note.txt')
+  check('Markdown: 拡張子を .txt に戻すとプレビューが消える', !(await pvShown()) && await ev(`document.getElementById('pvbtn').hidden`))
+  await rename('NOTE.MD')
+  check('Markdown: 大文字の拡張子でも有効', await pvShown())
+
   // ---- クラウド保存 ----
   const val = () => ev(`document.getElementById('t').value`)
   const cloud = () => ev(`document.getElementById('cloud').textContent`)

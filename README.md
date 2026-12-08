@@ -2,7 +2,8 @@
 
 ブラウザで動く、シンプルで軽量なテキストエディタ。Cloudflare Workers の Static Assets で配信する。
 
-- 依存ライブラリなし。画面は `public/index.html` 1 ファイル
+- 画面は `public/index.html` 1 ファイル。ビルドも同梱ライブラリもない
+- ファイル名を `.md` にすると Markdown モードになり、プレビュー(Mermaid の図を含む)が横に出る
 - 入力内容はすぐにブラウザの localStorage に保存される
 - クラウド(Cloudflare R2)にも UUID をキーに保存され、別の PC から同じ URL で読みだせる
 
@@ -13,6 +14,7 @@
 | `/` を開く | UUID を発番し、`/<uuid>` の編集画面になる |
 | 編集 | 入力の 300ms 後に自動保存 |
 | ファイル名 | ヘッダ左の入力欄で設定。新規作成時は `untitled-YYYY-MM-DD-HHMM.txt`(作成日時)が入る |
+| Preview | Markdown モードのときだけ出る。プレビューの表示/非表示を切りかえる |
 | New | 新しい UUID のドキュメントを開く |
 | 複製 | 今の内容を新しい UUID にコピーして開く |
 | ☁ | クラウドに保存する。変更があれば 10 秒ごとに自動でも保存される |
@@ -22,6 +24,31 @@
 
 ドロップ時、今のドキュメントが空ならそこに読み込み、内容があれば新しい UUID で開く。
 空のままの新規ドキュメントは保存されず、Recent にも出ない。
+
+### Markdown モード
+
+ファイル名の拡張子を `.md`(または `.markdown`)にすると、本文の右(画面が狭いときは下)にプレビューが出る。
+`.txt` などに戻すと消える。
+
+- 表・打ち消し線・URL の自動リンクに対応。リンクは新しいタブで開く
+- 本文中の HTML タグは解釈せず、文字のまま表示する(他人が書いた内容を開いてもスクリプトは動かない)
+- コードブロックの言語を `mermaid` にすると、図として描画する。構文エラーはその場に表示する
+
+````md
+```mermaid
+graph TD
+  A --> B
+```
+````
+
+描画には [markdown-it](https://github.com/markdown-it/markdown-it) と [Mermaid](https://mermaid.js.org/) を使う。
+どちらも必要になったときだけ [cdnjs](https://cdnjs.com/)(`cdnjs.cloudflare.com`。Cloudflare が運営する CDN)から読みこむ(Mermaid は図があるときだけ)ので、テキストだけ使うぶんには何も読みこまれない。
+版は `public/index.html` の `MD_LIB` / `MERMAID_LIB` で固定し、`integrity` で内容を検証している。
+版を上げるときは URL とハッシュの両方を書きかえる。
+
+```sh
+curl -sL <URL> | openssl dgst -sha384 -binary | openssl base64 -A   # sha384-<この出力>
+```
 
 ### クラウド保存
 
@@ -56,7 +83,7 @@ mise run test                # dev サーバー起動中に実行する
 `mise run dev` では書きこみの回数制限を切っている(テストを繰り返し実行できるようにするため)。
 ローカルでは R2 もエミュレートされる(データは `.wrangler/` に入る)ので、Cloudflare アカウントは不要。
 
-`mise run test` はヘッドレス Chrome を起動して E2E チェックを行う。環境変数で変更できる。
+`mise run test` はヘッドレス Chrome を起動して E2E チェックを行う(Markdown のテストは CDN に接続する)。環境変数で変更できる。
 
 | 変数 | 既定値 |
 | --- | --- |
@@ -107,6 +134,7 @@ test/e2e.mjs        E2E テスト(Chrome DevTools Protocol を直接使用)
 | キー | 値 |
 | --- | --- |
 | `be:doc:<uuid>` | 本文(文字列) |
+| `be:preview-off` | Markdown のプレビューを隠しているなら `1` |
 | `be:index` | `{ "<uuid>": { "n": ファイル名, "t": 更新時刻(ms), "c": 最後に同期したクラウド側の version, "d": クラウド未保存なら 1 } }` |
 
 localStorage の上限(約 5MB)を超えると、ステータス欄に「保存失敗」と表示される。
