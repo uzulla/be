@@ -2,6 +2,8 @@
 
 ブラウザで動く、シンプルで軽量なテキストエディタ。Cloudflare Workers の Static Assets で配信する。
 
+![Markdown モードの画面。左に本文、右に表と Mermaid の図を含むプレビュー](docs/screenshot.png)
+
 - 画面は `public/index.html` 1 ファイル。ビルドも同梱ライブラリもない
 - ファイル名を `.md` にすると Markdown モードになり、プレビュー(Mermaid の図を含む)が横に出る
 - 入力内容はすぐにブラウザの localStorage に保存される
